@@ -1,3 +1,24 @@
+/* ImageHeaderResolver - Copyright (c) 2025 saltymilk-ini
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+*/
+
 #if defined _WIN32 || defined _WIN64
 #define seek_file(file, offset, pos) _fseeki64(file, offset, pos)
 #define tell_file(file) _ftelli64(file)
@@ -29,9 +50,26 @@ typedef enum Format
 	IHR_FMT_TIFF,
 	IHR_FMT_PNG,
 	IHR_FMT_TGA,
+    IHR_FMT_WEBP,
+    IHR_FMT_PSD,
+    IHR_FMT_ICO,
+    IHR_FMT_GIF,
 	IHR_FMT_UNDEF,
 	NUM_OF_SUPPORTED_FORMATS = IHR_FMT_UNDEF
 } Format;
+
+const char *Format_strings[] =
+{
+    "jpeg",
+    "bmp",
+    "tiff",
+    "png",
+    "tga",
+    "webp",
+    "psd",
+    "ico",
+    "gif"
+};
 
 static inline Endian check_endian(void)
 {
@@ -108,29 +146,42 @@ static Format resolve_image_format(FILE *file)
 	seek_file(file, 0, SEEK_SET);
 
 	uint8_t buffer[20];
-	if(fread(buffer, 1, 20, file) != 20)
-		return IHR_FMT_UNDEF;
+    if (fread(buffer, 1, 20, file) != 20)
+        return IHR_FMT_UNDEF;
 
-	seek_file(file, 0, SEEK_SET);
+    seek_file(file, 0, SEEK_SET);
 
-	if (buffer[0] == 0xff && buffer[1] == 0xd8)
-		return IHR_FMT_JPEG;
-	else if (buffer[0] == 0x42 && buffer[1] == 0x4d)
-		return IHR_FMT_BMP;
-	else if ((*((uint16_t*)buffer) == 18761/*II little endian*/ || *((uint16_t*)buffer) == 19789)/*MM big endian*/ &&
-	(*((uint16_t*)(buffer + 2)) == 42 || *((uint16_t*)(buffer + 2)) == 10752/*42 normal tif*/ ||
-	 *((uint16_t*)(buffer + 2)) == 43 || *((uint16_t*)(buffer + 2)) == 11008)/*43 big tif*/)
-		return IHR_FMT_TIFF;
-	else if (*((uint64_t *)buffer) == 0x89504e470d0a1a0a || *((uint64_t *)buffer) == 0x0a1a0a0d474e5089)
-		return IHR_FMT_PNG;
-	else if ((buffer[1] == 0 || buffer[1] == 1) /*color map type*/&& 
-	(buffer[2] == 1 || buffer[2] == 2 || buffer[2] == 3 ||
-	 buffer[2] == 9 || buffer[2] == 10 || buffer[2] == 11||
-	 buffer[2] == 32 || buffer[2] == 33) /*image type*/&& 
-	(buffer[16] == 8 || buffer[16] == 15 || buffer[16] == 16 || buffer[16] == 24 || buffer[16] == 32)/*bits per pixel*/)
-		return IHR_FMT_TGA;
-	else
-		return IHR_FMT_UNDEF;
+    if (buffer[0] == 0xff && buffer[1] == 0xd8)
+        return IHR_FMT_JPEG;
+    else if (buffer[0] == 0x42 && buffer[1] == 0x4d)
+        return IHR_FMT_BMP;
+    else if ((memcmp(buffer, "II", 2) == 0 /*II little endian*/ ||
+              memcmp(buffer, "MM", 2) == 0) /*MM big endian*/
+             &&
+             (*(uint16_t *)(buffer + 2) == 42 || *(uint16_t *)(buffer + 2) == 10752 /*42 normal tif*/ ||
+              *(uint16_t *)(buffer + 2) == 43 || *(uint16_t *)(buffer + 2) == 11008) /*43 big tif*/)
+        return IHR_FMT_TIFF;
+    else if (memcmp(buffer, "\x89PNG\r\n\x1a\n", 8) == 0 /*png signature*/)
+      return IHR_FMT_PNG;
+    else if ((buffer[1] == 0 || buffer[1] == 1) /*color map type*/ &&
+             (buffer[2] == 1 || buffer[2] == 2 || buffer[2] == 3 ||
+              buffer[2] == 9 || buffer[2] == 10 || buffer[2] == 11 ||
+              buffer[2] == 32 || buffer[2] == 33) /*image type*/
+             &&
+             (buffer[16] == 8 || buffer[16] == 15 || buffer[16] == 16 ||
+              buffer[16] == 24 || buffer[16] == 32) /*bits per pixel*/)
+        return IHR_FMT_TGA;
+    else if (memcmp(buffer, "RIFF", 4) == 0 /*RIFF signature*/ &&
+             memcmp(buffer + 8, "WEBP", 4) == 0 /*WEBP signature*/)
+      	return IHR_FMT_WEBP;
+    else if (memcmp(buffer, "8BPS", 4) == 0 /*psd signature*/ &&
+             *(uint16_t *)(buffer + 4) == 1 /*version, always 1*/ &&
+             memcmp(buffer + 6, "\0\0\0\0\0\0", 6) == 0 /*reserved, all zero*/)
+      	return IHR_FMT_PSD;
+    else if (0)
+      	return IHR_FMT_ICO;
+    else
+      	return IHR_FMT_UNDEF;
 }
 
 static bool resolve_jpeg(
@@ -423,6 +474,7 @@ static bool resolve_tga(
 	FILE *file,
 	const Endian sys_endian)
 {
+	//tga file header is always stored as little endian.
 	bool is_same_endian = sys_endian == IHR_ENDIAN_LITTLE;
 
 	uint8_t header[20];
@@ -493,42 +545,149 @@ static bool resolve_tga(
 	return true;
 }
 
-/**
-* The definition of the enum Format makes sure that the value of NUM_OF_SUPPORTED_FORMATS
-* represents the number of defined formats, and the value of each format label is just the
-* corresponding index in the _resolve_func_array.
-*/
-static bool(*_resolve_func_array[NUM_OF_SUPPORTED_FORMATS])(Image_Info *, FILE *, const Endian) =
+static inline uint32_t webp_read_24(uint8_t *buffer)
 {
-	&resolve_jpeg,
-	&resolve_bmp,
-	&resolve_tif,
-	&resolve_png,
-	&resolve_tga
+    return (uint32_t)buffer[0] | (uint32_t)buffer[1] << 8 | (uint32_t)buffer[2] << 16;
+}
+
+//https://www.ietf.org/rfc/rfc9649.pdf
+static bool resolve_webp(
+	Image_Info *info,
+	FILE *file,
+	const Endian sys_endian)
+{
+	//webp file header is always stored as little endian.
+	bool is_same_endian = sys_endian == IHR_ENDIAN_LITTLE;
+
+	uint8_t header[20];
+
+	if(fread(header, 1, 20, file) != 20)
+        return false;
+
+    uint32_t data_size = *(uint32_t *)(header + 4);
+
+    //The size of webp file must be greater than data size + 8, otherwise we won't continue.
+    if (info->_file_size < data_size + 8)
+        return false;
+
+    //Size of the first chunk.
+    uint32_t chunk_size = *(uint32_t *)(header + 16);
+
+    if (is_same_endian == false)
+        change_endian_32_bit((&chunk_size));
+
+    //Resolve the first chunk.
+    if (memcmp(header + 12, "VP8X", 4) == 0)
+    {
+        //VP8X chunk is 10 byte.
+        if (chunk_size != 10)
+            return false;
+
+        uint8_t vp8x_buffer[10];
+        if (fread(vp8x_buffer, 1, 10, file) != 10)
+            return false;
+
+        bool has_alpha = (vp8x_buffer[1] & 0x01);
+
+        info->_width = webp_read_24(vp8x_buffer + 4) + 1;
+        info->_height = webp_read_24(vp8x_buffer + 7) + 1;
+
+        if (has_alpha == true)
+        {
+            info->_channels = 3;
+            info->_color_depth = 24;
+        }
+        else
+        {
+            info->_channels = 4;
+            info->_color_depth = 32;
+        }
+    }
+    else if (memcmp(header + 12, "VP8 ", 4) == 0)
+    {
+        //Simple file format(Lossy).
+    }
+    else if (memcmp(header + 12, "VP8L", 4) == 0)
+    {
+        
+    }
+    else
+		return false;
+
+    return true;
+}
+
+static bool resolve_psd(
+    Image_Info *info,
+    FILE *file,
+    const Endian sys_endian)
+{
+	//psd file header is always stored as big endian.
+  	bool is_same_endian = sys_endian == IHR_ENDIAN_BIG;
+
+	uint8_t psd_header[26];
+    
+    if (fread(psd_header, 1, 26, file) != 26)
+        return false;
+
+    info->_channels = *(uint16_t *)(psd_header + 12);
+    info->_width = *(uint32_t *)(psd_header + 14);
+    info->_height = *(uint32_t *)(psd_header + 18);
+    uint16_t channel_depth = *(uint16_t *)(psd_header + 22);
+
+    if (is_same_endian == false)
+    {
+     	change_endian_16_bit(&info->_channels);
+      	change_endian_32_bit(&info->_width);
+      	change_endian_32_bit(&info->_height);
+      	change_endian_16_bit(&channel_depth);
+    }
+
+    info->_color_depth = channel_depth * info->_channels;
+    
+    return true;
+}
+
+static bool resolve_ico(
+    Image_Info *info,
+    FILE *file,
+    const Endian sys_endian)
+{
+    return false;
+}
+
+static bool resolve_gif(
+    Image_Info *info,
+    FILE *file,
+    const Endian sys_endian)
+{
+    return false;
+}
+
+/**
+ * The definition of the enum Format makes sure that the value of NUM_OF_SUPPORTED_FORMATS
+ * represents the number of defined formats, and the value of each format label is just the
+ * corresponding index in the _resolve_func_array.
+ */
+static bool (*_resolve_func_array[NUM_OF_SUPPORTED_FORMATS])(Image_Info *, FILE *, const Endian) =
+{
+    &resolve_jpeg,
+    &resolve_bmp,
+    &resolve_tif,
+    &resolve_png,
+    &resolve_tga,
+    &resolve_webp,
+    &resolve_psd,
+    &resolve_ico,
+    &resolve_gif
 };
 
 static inline void convert_format_string(const Format format, char *string)
 {
-	switch(format)
-	{
-		case IHR_FMT_JPEG	:
-			strcpy(string, "jpeg");
-		break;
-		case IHR_FMT_BMP	:
-			strcpy(string, "bmp");
-		break;
-		case IHR_FMT_TIFF	:
-			strcpy(string, "tiff");
-		break;
-		case IHR_FMT_PNG	:
-			strcpy(string, "png");
-		break;
-		case IHR_FMT_TGA	:
-			strcpy(string, "tga");
-		break;
-		default:
-		break;
-	}
+  	if (format >= IHR_FMT_UNDEF || string == NULL)
+		return;
+	
+    strcpy(string, Format_strings[format]);
 }
 
 static inline bool resolve_image_file(
